@@ -86,9 +86,12 @@ fun main() {
         server.registerPlanRoute(brouter)
         server.registerPlanSavedRoute(brouter, presets)
         server.registerListSavedRoutes(presets)
-        server.registerFindPopularSegments(
-            StravaApi(http, STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, STRAVA_REFRESH_TOKEN, STRAVA_CACHE_FILE),
-        )
+        val strava = StravaApi(http, STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET, STRAVA_REFRESH_TOKEN, STRAVA_CACHE_FILE)
+        // Не регистрируем вообще, если Strava не настроена — иначе тул висит в tools/list
+        // и всегда падает с одной и той же ошибкой при вызове.
+        if (strava.isConfigured) {
+            server.registerFindPopularSegments(strava)
+        }
 
         // stdio: Claude Desktop запускает jar и общается с ним через stdin/stdout (JSON-RPC)
         val transport = StdioServerTransport(
@@ -360,13 +363,7 @@ private fun Server.registerFindPopularSegments(strava: StravaApi) {
         ),
         toolAnnotations = ToolAnnotations(readOnlyHint = true, openWorldHint = true),
     ) { request ->
-        if (!strava.isConfigured) {
-            return@addTool errorResult(
-                "Strava is not configured: set STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET and STRAVA_REFRESH_TOKEN " +
-                    "in the server's environment (see README.md).",
-            )
-        }
-
+        // Тул регистрируется только когда strava.isConfigured, так что лишняя проверка здесь не нужна.
         val args = request.arguments ?: JsonObject(emptyMap())
         val lat = args["lat"]?.jsonPrimitive?.double
             ?: return@addTool errorResult("Parameter 'lat' is required")

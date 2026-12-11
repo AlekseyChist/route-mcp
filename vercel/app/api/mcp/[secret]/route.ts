@@ -153,50 +153,48 @@ Use 'avoid' to steer around a specific street or area — each entry is a circle
     },
   );
 
-  server.registerTool(
-    'find_popular_segments',
-    {
-      description: `Find the most popular Strava segments near a point (Strava's own Segments Explore
+  // Не регистрируем вообще, если Strava не настроена — иначе тул висит в списке и всегда
+  // падает с одной и той же ошибкой при вызове, только мусорит в tools/list.
+  if (isStravaConfigured(stravaCreds)) {
+    server.registerTool(
+      'find_popular_segments',
+      {
+        description: `Find the most popular Strava segments near a point (Strava's own Segments Explore
 ranking — not the heatmap, which Strava does not expose to third-party apps).
 Currently broken: Strava deprecated this endpoint for apps without Extended Access
 approval as of September 2026. Kept in case that changes — see README.
 activity_type: riding (default) or running.`,
-      inputSchema: z.object({
-        lat: z.number().describe('Center latitude'),
-        lon: z.number().describe('Center longitude'),
-        radius_km: z.number().min(0.5).max(25).default(5).describe('Search radius around the point in km, default 5 (max 25)'),
-        activity_type: z.string().default('riding').describe('riding (default) or running'),
-        limit: z.number().int().min(1).max(20).default(10).describe('Max segments to return, default 10'),
-      }),
-    },
-    async ({ lat, lon, radius_km, activity_type, limit }) => {
-      if (!isStravaConfigured(stravaCreds)) {
-        return errorResult(
-          'Strava is not configured: set STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET and STRAVA_REFRESH_TOKEN ' +
-            'in the deployment environment (see README.md).',
-        );
-      }
-      try {
-        const segments = await exploreSegments(stravaCreds, lat, lon, radius_km, activity_type);
-        if (segments.length === 0) return { content: [{ type: 'text', text: `No segments found within ${fmt(radius_km)} km` }] };
-        const text = segments
-          .slice(0, limit)
-          .map((s) => {
-            const start = s.startLatLng ? `${s.startLatLng[0]}, ${s.startLatLng[1]}` : '?';
-            const end = s.endLatLng ? `${s.endLatLng[0]}, ${s.endLatLng[1]}` : '?';
-            return (
-              `${s.name} (${climbCategoryName(s.climbCategory)})\n` +
-              `  ${fmt(s.distance / 1000)} km, avg grade ${fmt(s.avgGrade)}%, elevation +${Math.round(s.elevDifference)} m\n` +
-              `  start: ${start} → end: ${end}`
-            );
-          })
-          .join('\n\n');
-        return { content: [{ type: 'text', text }] };
-      } catch (e) {
-        return errorResult(`Strava segments failed: ${(e as Error).message}`);
-      }
-    },
-  );
+        inputSchema: z.object({
+          lat: z.number().describe('Center latitude'),
+          lon: z.number().describe('Center longitude'),
+          radius_km: z.number().min(0.5).max(25).default(5).describe('Search radius around the point in km, default 5 (max 25)'),
+          activity_type: z.string().default('riding').describe('riding (default) or running'),
+          limit: z.number().int().min(1).max(20).default(10).describe('Max segments to return, default 10'),
+        }),
+      },
+      async ({ lat, lon, radius_km, activity_type, limit }) => {
+        try {
+          const segments = await exploreSegments(stravaCreds, lat, lon, radius_km, activity_type);
+          if (segments.length === 0) return { content: [{ type: 'text', text: `No segments found within ${fmt(radius_km)} km` }] };
+          const text = segments
+            .slice(0, limit)
+            .map((s) => {
+              const start = s.startLatLng ? `${s.startLatLng[0]}, ${s.startLatLng[1]}` : '?';
+              const end = s.endLatLng ? `${s.endLatLng[0]}, ${s.endLatLng[1]}` : '?';
+              return (
+                `${s.name} (${climbCategoryName(s.climbCategory)})\n` +
+                `  ${fmt(s.distance / 1000)} km, avg grade ${fmt(s.avgGrade)}%, elevation +${Math.round(s.elevDifference)} m\n` +
+                `  start: ${start} → end: ${end}`
+              );
+            })
+            .join('\n\n');
+          return { content: [{ type: 'text', text }] };
+        } catch (e) {
+          return errorResult(`Strava segments failed: ${(e as Error).message}`);
+        }
+      },
+    );
+  }
 });
 
 /** Секрет прямо в пути — простая защита без полноценного OAuth-сервера для личного инструмента. */
