@@ -1,25 +1,33 @@
-// В отличие от Kotlin-версии (где presets.json лежит на диске мака и правится без пересборки),
-// здесь функция без сервера — presets.json зашит в деплой во время сборки. Чтобы добавить
-// или поменять маршрут, правим этот файл, коммитим и пушим (Vercel задеплоит сам).
-import presetsData from './presets.json';
+import { z } from 'zod';
 
-export interface RoutePreset {
-  description: string;
-  profile: string;
-  waypoints: { lat: number; lon: number }[];
-  avoid: { lat: number; lon: number; radius_m: number }[];
-}
+const coordinates = z.object({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+});
+const routePreset = z.object({
+  description: z.string().default(''),
+  profile: z.string().default('fastbike'),
+  waypoints: z.array(coordinates).min(2),
+  avoid: z.array(coordinates.extend({ radius_m: z.number().positive() })).default([]),
+});
+const presetsFile = z.object({ routes: z.record(z.string(), routePreset) });
+export type RoutePreset = z.infer<typeof routePreset>;
 
-interface PresetsFile {
-  routes: Record<string, RoutePreset>;
-}
-
-const data = presetsData as PresetsFile;
+let cached: Record<string, RoutePreset> | undefined;
 
 export function listPresets(): Record<string, RoutePreset> {
-  return data.routes;
+  if (cached) return cached;
+  const raw = process.env.ROUTE_PRESETS_JSON;
+  if (!raw) return (cached = {});
+  try {
+    return (cached = presetsFile.parse(JSON.parse(raw)).routes);
+  } catch {
+    console.error('Invalid ROUTE_PRESETS_JSON; no saved routes loaded.');
+    return (cached = {});
+  }
 }
 
 export function getPreset(name: string): RoutePreset | undefined {
-  return data.routes[name];
+  const routes = listPresets();
+  return Object.prototype.hasOwnProperty.call(routes, name) ? routes[name] : undefined;
 }
